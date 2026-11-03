@@ -22,7 +22,7 @@
 - nlbwmon 带宽统计
 - UPnP/NAT-PMP
 - LuCI 文件管理器
-- Tailscale 与同一内核编译的 `kmod-tun`
+- Tailscale 1.104.5 与同一内核编译的 `kmod-tun`
 - SFTP、htop、jq 等维护工具
 
 未加入 PassWall、Docker、EasyTier、OpenList、磁盘管理等非必要组件。
@@ -32,6 +32,12 @@
 进入仓库的 **Actions** 页面，选择
 **Build TL-7DR7299 closed-source Wi-Fi firmware**，点击 **Run workflow**。
 编译成功后，固件同时出现在该次任务的 Artifacts 和 Releases 中。
+
+Tailscale 使用 Go 1.27.3 从上游 `v1.104.5` 源码交叉编译，下载源码后
+校验固定的 SHA-256，并通过 QEMU 检查 ARM64 客户端与守护进程版本。
+两个入口共用一个静态程序，直接编入 SquashFS，由固件文件系统压缩，
+无需在可写分区额外安装新版。原固件的 Go 软件源和其他设备配置不变。
+产物中的 `tailscale-build-info.txt` 记录源码、编译器和程序校验值。
 
 ## 刷写提示
 

@@ -46,7 +46,7 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
-          sudo apt-get install -y dos2unix libfuse-dev
+          sudo apt-get install -y dos2unix libfuse-dev qemu-user
           sudo timedatectl set-timezone "$TZ"
 
       - name: Clone ImmortalWrt source
@@ -65,6 +65,17 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
           "$GITHUB_WORKSPACE/scripts/diy-6.6.sh"
+
+      - name: Set up Go for current Tailscale
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.3'
+          cache: false
+
+      - name: Build and test Tailscale 1.104.5
+        run: |
+          cd "$OPENWRT_PATH"
+          bash "$GITHUB_WORKSPACE/scripts/prepare-tailscale.sh"
 
       - name: Generate configuration
         run: |
@@ -103,6 +114,8 @@ jobs:
           output_dir="$(find bin/targets -mindepth 2 -maxdepth 2 -type d | head -n1)"
           test -n "$output_dir"
           test -f "$output_dir"/*tplink_tl-7dr7299-v1-squashfs-sysupgrade.itb
+          grep -lx 'tailscale - 1.104.5-r1' "$output_dir"/*.manifest
+          cp files/etc/tailscale-build-info "$output_dir/tailscale-build-info.txt"
           cp .config "$output_dir/build.config"
           find "$output_dir" -maxdepth 1 -type f ! -name 'sha256sums-custom' -print0 \
             | sort -z \
@@ -134,5 +147,7 @@ jobs:
             - LAN address: 192.168.6.1
             - Initial root password: empty; set it immediately after first login
             - Included: iStore, OpenClash, TurboACC, ttyd, Samba4/USB storage,
-              nlbwmon, UPnP, file manager, Tailscale and matching kmod-tun
+              nlbwmon, UPnP, file manager, Tailscale 1.104.5 and matching kmod-tun
+            - Tailscale is built from upstream source as one static ARM64 CLI/daemon
+              and embedded in SquashFS to avoid using writable overlay space
           files: ${{ env.OUTPUT_DIR }}/*
