@@ -32,6 +32,10 @@ CONFIG_PACKAGE_ca-bundle=y
 CONFIG_PACKAGE_ip-full=y
 CONFIG_PACKAGE_ruby=y
 CONFIG_PACKAGE_ruby-yaml=y
+# OpenClash uses Ruby scripts; YJIT is unnecessary and does not support this
+# x86_64-to-ARM64 cross build. Its default otherwise builds Rust/LLVM from
+# source and exhausts the GitHub runner disk.
+# CONFIG_RUBY_ENABLE_YJIT is not set
 CONFIG_PACKAGE_unzip=y
 
 # Tailscale and its exact matching kernel dependency
@@ -92,6 +96,7 @@ CONFIG_PACKAGE_openssl-util=y
 CONFIG_PACKAGE_kmod-mtd-rw=y
 
 # Keep image reasonably small
+CONFIG_AUTOREMOVE=y
 # CONFIG_PACKAGE_luci-app-diskman is not set
 # CONFIG_PACKAGE_luci-app-dockerman is not set
 # CONFIG_PACKAGE_luci-app-passwall is not set

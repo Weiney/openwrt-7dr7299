@@ -39,6 +39,10 @@ Tailscale 使用 Go 1.27.3 从上游 `v1.104.5` 源码交叉编译，下载源�
 无需在可写分区额外安装新版。原固件的 Go 软件源和其他设备配置不变。
 产物中的 `tailscale-build-info.txt` 记录源码、编译器和程序校验值。
 
+构建禁用 Ruby YJIT，保留 OpenClash 所需的 Ruby/YAML 功能，避免为
+不支持的跨架构 JIT 额外从源码编译 Rust/LLVM。编译完成的软件包会
+自动清理中间目录，以降低 GitHub Actions 构建机的磁盘占用。
+
 ## 刷写提示
 
 正常升级只使用文件名包含
