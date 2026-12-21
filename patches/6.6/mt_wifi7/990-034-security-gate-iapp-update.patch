@@ -1,0 +1,71 @@
+diff --git a/mt_wifi/common/bss_mngr/bss_mngr_sec.c b/mt_wifi/common/bss_mngr/bss_mngr_sec.c
+index e4e37b7..26e77a6 100644
+--- a/mt_wifi/common/bss_mngr/bss_mngr_sec.c
++++ b/mt_wifi/common/bss_mngr/bss_mngr_sec.c
+@@ -352,7 +352,14 @@ int mlo_update_port_secure(
+ 			continue;
+ 		ad = entry_ptr->pAd;
+ 		tr_entry = tr_entry_get(ad, entry_ptr->wcid);
+-		tr_entry->PortSecured = WPA_802_1X_PORT_SECURED;
++#if defined(IAPP_SUPPORT) && defined(CONFIG_AP_SUPPORT)
++		if (tr_entry->PortSecured != WPA_802_1X_PORT_SECURED &&
++		    IS_ENTRY_CLIENT(entry_ptr) && entry_ptr->wdev) {
++			tr_entry->PortSecured = WPA_802_1X_PORT_SECURED;
++			IAPP_L2_Update_Frame_Send(ad, entry_ptr->Addr, entry_ptr->wdev->wdev_idx);
++		} else
++#endif
++			tr_entry->PortSecured = WPA_802_1X_PORT_SECURED;
+ 	} while (i < MLD_LINK_MAX);
+ 
+ 	return 0;
+diff --git a/mt_wifi/common/fsm/ap_mgmt_assoc.c b/mt_wifi/common/fsm/ap_mgmt_assoc.c
+index 9e664f8..280bd15 100644
+--- a/mt_wifi/common/fsm/ap_mgmt_assoc.c
++++ b/mt_wifi/common/fsm/ap_mgmt_assoc.c
+@@ -3654,7 +3654,7 @@ assoc_post:
+ #ifdef IAPP_SUPPORT
+ 		/*PFRAME_802_11 Fr = (PFRAME_802_11)Elem->Msg; */
+ 		/*		POS_COOKIE pObj = (POS_COOKIE) pAd->OS_Cookie; */
+-		{
++		if (tr_entry->PortSecured == WPA_802_1X_PORT_SECURED) {
+ 			/* send association ok message to IAPPD */
+ 			IAPP_L2_Update_Frame_Send(pAd, pEntry->Addr, wdev->wdev_idx);
+ 			MTWF_DBG(NULL, DBG_CAT_MLME, CATMLME_ASSOC, DBG_LVL_INFO,
+diff --git a/mt_wifi/common/security/cmm_wpa.c b/mt_wifi/common/security/cmm_wpa.c
+index 2402dd1..6bc96dd 100644
+--- a/mt_wifi/common/security/cmm_wpa.c
++++ b/mt_wifi/common/security/cmm_wpa.c
+@@ -6765,8 +6765,16 @@ VOID PeerPairMsg4Action(
+ 	{
+ 		WifiSysUpdatePortSecur(pAd, pEntry, NULL);
+ 		RtmpusecDelay(5000);/*delay 5ms for wpa Update Portl*/
+-		if (tr_entry)
+-			tr_entry->PortSecured = WPA_802_1X_PORT_SECURED;
++		if (tr_entry) {
++#if defined(IAPP_SUPPORT) && defined(CONFIG_AP_SUPPORT)
++			if (tr_entry->PortSecured != WPA_802_1X_PORT_SECURED &&
++			    IS_ENTRY_CLIENT(pEntry) && pEntry->wdev) {
++				tr_entry->PortSecured = WPA_802_1X_PORT_SECURED;
++				IAPP_L2_Update_Frame_Send(pAd, pEntry->Addr, pEntry->wdev->wdev_idx);
++			} else
++#endif
++				tr_entry->PortSecured = WPA_802_1X_PORT_SECURED;
++		}
+ 		MTWF_DBG(NULL, DBG_CAT_SEC, CATSEC_WPA, DBG_LVL_INFO,
+ 			 "===> WifiSysUpdatePortSecur called by wcid=%d, PortSecured=%d\n",
+ 			pEntry->wcid, STATE_PORT_SECURE);
+diff --git a/mt_wifi/include/ap/ap.h b/mt_wifi/include/ap/ap.h
+index 49ee38e..93d1081 100644
+--- a/mt_wifi/include/ap/ap.h
++++ b/mt_wifi/include/ap/ap.h
+@@ -371,6 +371,10 @@ INT GetBssCoexEffectedChRange(
+ /* ap_mlme.c */
+ VOID APMlmePeriodicExec(RTMP_ADAPTER *pAd);
+ 
++#ifdef IAPP_SUPPORT
++BOOLEAN IAPP_L2_Update_Frame_Send(RTMP_ADAPTER *pAd, UINT8 *mac, INT wdev_idx);
++#endif
++
+ BOOLEAN APMsgTypeSubst(
+ 	IN PRTMP_ADAPTER pAd,
+ 	IN PFRAME_802_11 pFrame,

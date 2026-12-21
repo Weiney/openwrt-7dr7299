@@ -1,0 +1,37 @@
+diff --git a/mt_wifi/common/security/wpa3/sae.c b/mt_wifi/common/security/wpa3/sae.c
+index a74e6f9..5005a53 100644
+--- a/mt_wifi/common/security/wpa3/sae.c
++++ b/mt_wifi/common/security/wpa3/sae.c
+@@ -1084,6 +1084,8 @@ UCHAR sae_handle_auth(
+ 				if (pSaeIns->connect_type == SAE_CONNECTION_TYPE_LOOPING) {
+ 					delete_sae_instance(pSaeIns);
+ 					pSaeIns = NULL;
++				} else {
++					pSaeIns->removable = TRUE;
+ 				}
+ 				break;
+ 			}
+@@ -1185,6 +1187,10 @@ UCHAR sae_handle_auth(
+ 
+ 		if (!token && sae_using_anti_clogging(pSaeCfg)) {
+ 			sae_build_token_req(pAd, pSaeIns, data, &data_len);
++			if (pSaeIns->state == SAE_NOTHING) {
++				delete_sae_instance(pSaeIns);
++				pSaeIns = NULL;
++			}
+ 			res = MLME_ANTI_CLOGGING_TOKEN_REQ;
+ 			break;
+ 		}
+@@ -1192,7 +1198,12 @@ UCHAR sae_handle_auth(
+ 		if (pSaeIns->connect_type == SAE_CONNECTION_TYPE_SAEPK)
+ 			pSaeIns->sae_pk_ptr = sae_pk;
+ 
++		pSaeIns->removable = FALSE;
+ 		res = sae_sm_step(pAd, pSaeIns, auth_seq);
++		if (res != MLME_SUCCESS && pSaeIns->state == SAE_NOTHING) {
++			delete_sae_instance(pSaeIns);
++			pSaeIns = NULL;
++		}
+ 		MTWF_DBG(NULL, DBG_CAT_SEC, CATSEC_SAE, DBG_LVL_DEBUG,
+ 			"SAE_COMMIT_SEQ, res(sae_sm_step) = %d\n", res);
+ 		break;
