@@ -93,3 +93,83 @@ ls -la target/linux/mediatek/patches-6.6/99999*.patch
 mkdir -p package/network/services/dropbear/patches
 cp -f "$repo_dir/patches/6.6/dropbear/"*.patch package/network/services/dropbear/patches/
 ls -la package/network/services/dropbear/patches/92*.patch
+
+# Fix upstream padavanonly USB-Extroot sysupgrade breakage:
+# 1) Remove `rmmod xhci-mtk-hcd` from Stage 1 (runs before pivot_root to ramfs and
+#    rips USB Extroot /overlay out from under procd/ubus).
+# 2) Move `rmmod xhci-mtk-hcd` to Stage 2 after switch_to_ramfs() unmounts /overlay,
+#    installing /sbin/rmmod (symlink -> /sbin/kmodloader + libs via install_bin) into ramfs.
+# 3) Unmount $root_ubivol and $data_ubivol before ubirmvol in nand_upgrade_prepare_ubi().
+python3 - <<'PY'
+def replace_exact(path, old, new):
+    with open(path, "r", encoding="utf-8") as f:
+        txt = f.read()
+    count = txt.count(old)
+    assert count == 1, f"{path}: expected 1 match, found {count} for:\n{old}"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(txt.replace(old, new, 1))
+
+# 1. package/base-files/files/sbin/sysupgrade
+replace_exact(
+    "package/base-files/files/sbin/sysupgrade",
+    'v "Commencing upgrade. Closing all shell sessions."\n'
+    'ifconfig rai0 down\n'
+    'ifconfig ra0 down\n'
+    'rmmod xhci-mtk-hcd\n'
+    'if [ -n "$FAILSAFE" ]; then',
+    'v "Commencing upgrade. Closing all shell sessions."\n'
+    'ifconfig rai0 down\n'
+    'ifconfig ra0 down\n'
+    'if [ -n "$FAILSAFE" ]; then',
+)
+
+# 2. package/base-files/files/lib/upgrade/stage2
+replace_exact(
+    "package/base-files/files/lib/upgrade/stage2",
+    '\t\t/usr/sbin/fw_printenv /usr/bin/fwtool\t\t\t\\\n'
+    '\t\t$RAMFS_COPY_LOSETUP $RAMFS_COPY_LVM\t\t\t\\',
+    '\t\t/usr/sbin/fw_printenv /usr/bin/fwtool\t\t\t\\\n'
+    '\t\t/sbin/rmmod\t\t\t\t\t\t\\\n'
+    '\t\t$RAMFS_COPY_LOSETUP $RAMFS_COPY_LVM\t\t\t\\',
+)
+replace_exact(
+    "package/base-files/files/lib/upgrade/stage2",
+    '\tgrep /overlay /proc/mounts > /dev/null && {\n'
+    '\t\t/bin/mount -o noatime,remount,ro /overlay\n'
+    '\t\t/bin/umount -l /overlay\n'
+    '\t}\n'
+    '}',
+    '\tgrep /overlay /proc/mounts > /dev/null && {\n'
+    '\t\t/bin/mount -o noatime,remount,ro /overlay\n'
+    '\t\t/bin/umount -l /overlay\n'
+    '\t}\n'
+    '\n'
+    '\t/sbin/rmmod xhci-mtk-hcd 2>/dev/null || :\n'
+    '}',
+)
+
+# 3. package/base-files/files/lib/upgrade/nand.sh
+replace_exact(
+    "package/base-files/files/lib/upgrade/nand.sh",
+    '\t# kill volumes\n'
+    '\t[ "$kern_ubivol" ] && ubirmvol /dev/$kern_ubidev -N "$CI_KERNPART" || :\n'
+    '\t[ "$root_ubivol" ] && ubirmvol /dev/$root_ubidev -N "$CI_ROOTPART" || :\n'
+    '\t[ "$data_ubivol" ] && ubirmvol /dev/$root_ubidev -N rootfs_data || :',
+    '\t# unmount volumes before killing them (e.g. rootfs_data still mounted under USB Extroot)\n'
+    '\t[ "$root_ubivol" ] && umount "/dev/$root_ubivol" 2>/dev/null || :\n'
+    '\t[ "$data_ubivol" ] && umount "/dev/$data_ubivol" 2>/dev/null || :\n'
+    '\n'
+    '\t# kill volumes\n'
+    '\t[ "$kern_ubivol" ] && ubirmvol /dev/$kern_ubidev -N "$CI_KERNPART" || :\n'
+    '\t[ "$root_ubivol" ] && ubirmvol /dev/$root_ubidev -N "$CI_ROOTPART" || :\n'
+    '\t[ "$data_ubivol" ] && ubirmvol /dev/$root_ubidev -N rootfs_data || :',
+)
+PY
+
+! grep -q 'rmmod xhci-mtk-hcd' package/base-files/files/sbin/sysupgrade
+grep -q '/sbin/rmmod' package/base-files/files/lib/upgrade/stage2
+grep -q '/sbin/rmmod xhci-mtk-hcd 2>/dev/null || :' package/base-files/files/lib/upgrade/stage2
+grep -q 'umount "/dev/\$data_ubivol" 2>/dev/null || :' package/base-files/files/lib/upgrade/nand.sh
+sh -n package/base-files/files/sbin/sysupgrade
+sh -n package/base-files/files/lib/upgrade/stage2
+sh -n package/base-files/files/lib/upgrade/nand.sh

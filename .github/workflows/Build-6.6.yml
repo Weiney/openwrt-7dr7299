@@ -201,6 +201,40 @@ jobs:
           grep -q '\["HT_BAWinSize"\] = "256"' "$mtwifi_defs_file"
           test -x "$rootfs_dir/etc/openclash/core/clash_meta"
 
+          # Verify USB-Extroot-safe sysupgrade fixes in the built rootfs and syntax-check scripts.
+          test -f "$rootfs_dir/sbin/sysupgrade"
+          test -f "$rootfs_dir/lib/upgrade/stage2"
+          test -f "$rootfs_dir/lib/upgrade/nand.sh"
+          sh -n "$rootfs_dir/sbin/sysupgrade"
+          sh -n "$rootfs_dir/lib/upgrade/stage2"
+          sh -n "$rootfs_dir/lib/upgrade/nand.sh"
+          if grep -q 'rmmod xhci-mtk-hcd' "$rootfs_dir/sbin/sysupgrade"; then
+            echo "ERROR: sbin/sysupgrade still contains rmmod xhci-mtk-hcd in Stage 1" >&2
+            exit 1
+          fi
+          python3 - "$rootfs_dir/lib/upgrade/stage2" "$rootfs_dir/lib/upgrade/nand.sh" <<'PY'
+          import sys
+
+          stage2 = open(sys.argv[1], "r", encoding="utf-8").read()
+          nand = open(sys.argv[2], "r", encoding="utf-8").read()
+
+          fn_start = stage2.index("switch_to_ramfs() {")
+          fn_end = stage2.index("\n}\n", fn_start)
+          fn_body = stage2[fn_start:fn_end]
+          assert "/sbin/rmmod" in fn_body, "stage2 switch_to_ramfs missing /sbin/rmmod"
+          umount_pos = fn_body.index("/bin/umount -l /overlay")
+          rmmod_pos = fn_body.index("/sbin/rmmod xhci-mtk-hcd 2>/dev/null || :")
+          assert rmmod_pos > umount_pos, "stage2 rmmod xhci-mtk-hcd must run after umount -l /overlay"
+
+          prep_start = nand.index("nand_upgrade_prepare_ubi() {")
+          prep_end = nand.index("\n}\n", prep_start)
+          prep_body = nand[prep_start:prep_end]
+          umount_data_pos = prep_body.index('umount "/dev/$data_ubivol" 2>/dev/null || :')
+          ubirmvol_pos = prep_body.index("ubirmvol /dev/$root_ubidev -N rootfs_data")
+          assert umount_data_pos < ubirmvol_pos, "nand.sh must unmount $data_ubivol before ubirmvol"
+          print("Verified rootfs sysupgrade, stage2, and nand.sh USB-Extroot fixes OK")
+          PY
+
           cp files/etc/tailscale-build-info "$output_dir/tailscale-build-info.txt"
           cp .config "$output_dir/build.config"
           find "$output_dir" -maxdepth 1 -type f ! -name 'sha256sums-custom' -print0 \
@@ -231,6 +265,7 @@ jobs:
             - Source revision: 30fbc1d6de (Linux 6.6.94; MT7988 SFP/PCS fixes, netifd ifdown symlink fix, rpcd mtkwifi fix, turboacc fixes)
             - RF front end: first radio iPA/iLNA, second radio ePA/eLNA
             - Wi-Fi: MediaTek proprietary MT7992 driver (`APSDCapable=0`, `HT_BAWinSize=256` defaults)
+            - Sysupgrade: USB-Extroot-safe (`rmmod xhci-mtk-hcd` moved from Stage 1 to Stage 2 after `/overlay` unmount; `nand_upgrade_prepare_ubi()` unmounts UBI root/data volumes before `ubirmvol`)
             - Baked-in patches (32 total):
               - 11 HNAT / WED / ETH / Wi-Fi 7 stability patches (`980`, `980-110`, `070`, `010`, `999991`–`999997`)
               - 18 `mt_wifi7` security patches ported from upstream `711843c` (`990-025`–`990-042`)

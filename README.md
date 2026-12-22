@@ -47,6 +47,10 @@
    - 修复 OWE/EAPOL/SAE/WPS/PMF/IAPP/WNM/GAS/RRM/FT/CSA/分片重组与 RSN 协商边界及状态机漏洞
 5. **Dropbear `CVE-2026-146431` 安全修复**（`920`–`922`）
    - 回移上游 `m_mp_burn()`、`ltc_ecc_mulmod_timing` 常量时间修复与 ECDSA 签名随机化
+6. **USB Extroot 安全 `sysupgrade` 修复**
+   - 移除上游在 `sbin/sysupgrade` Stage 1 中提前执行的 `rmmod xhci-mtk-hcd`（避免在使用 USB Extroot `/overlay` 时提前卸载 USB 控制器导致 `ubus call system sysupgrade` 失败并中断刷机）
+   - 将 `/sbin/rmmod`（自动连同 `/sbin/kmodloader` 及依赖库）拷入 ramfs，并在 `lib/upgrade/stage2` 的 `switch_to_ramfs()` 卸载 `/overlay` 后安全执行 `/sbin/rmmod xhci-mtk-hcd`
+   - 在 `lib/upgrade/nand.sh` 的 `nand_upgrade_prepare_ubi()` 执行 `ubirmvol` 前先卸载已挂载的 `$root_ubivol` 与 `$data_ubivol`，防止 USB Extroot 场景下内部 NAND `rootfs_data` 占用导致 `ubimkvol` 失败
 
 ## 编译
 
