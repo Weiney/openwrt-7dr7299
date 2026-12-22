@@ -82,7 +82,7 @@ jobs:
           go-version: '1.27.5'
           cache: false
 
-      - name: Build and test Tailscale ${{ env.TAILSCALE_VERSION }}
+      - name: Build and test Tailscale 1.106.7
         run: |
           cd "$OPENWRT_PATH"
           bash "$GITHUB_WORKSPACE/scripts/prepare-tailscale.sh"
