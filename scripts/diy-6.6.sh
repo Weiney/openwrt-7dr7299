@@ -24,6 +24,8 @@ install -m 0755 /tmp/clash package/luci-app-openclash/root/etc/openclash/core/cl
 rm -rf package/feeds/luci/luci-app-filemanager package/luci-app-filemanager /tmp/luci-upstream
 git clone --depth=1 --branch openwrt-24.10 https://github.com/openwrt/luci.git /tmp/luci-upstream
 cp -a /tmp/luci-upstream/applications/luci-app-filemanager package/luci-app-filemanager
+sed -i 's|^include \.\./\.\./luci\.mk$|include $(TOPDIR)/feeds/luci/luci.mk|' package/luci-app-filemanager/Makefile
+grep -q '^include \$(TOPDIR)/feeds/luci/luci\.mk$' package/luci-app-filemanager/Makefile
 
 # Device-specific UI polish used by known-good TL-7DR7299 builds.
 sed -i '/"mediatek"\/\*|"mvebu"\/\*)/i "mediatek/filogic_a73")\n\tcpu_freq="1.8GHz" ;;' \
