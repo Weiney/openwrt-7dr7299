@@ -131,11 +131,13 @@ jobs:
 
       - name: Verify and collect output
         run: |
+          set -x
           cd "$OPENWRT_PATH"
           output_dir="$(find bin/targets -mindepth 2 -maxdepth 2 -type d | head -n1)"
           test -n "$output_dir"
           test -f "$output_dir"/*tplink_tl-7dr7299-v1-squashfs-sysupgrade.itb
           grep -lx "tailscale - ${TAILSCALE_VERSION}-r1" "$output_dir"/*.manifest
+          grep -E '^(tailscale|luci-app-openclash|luci-app-filemanager|luci-app-store|dropbear|kmod-mt_wifi7|kmod-mediatek_hnat) - ' "$output_dir"/*.manifest
 
           # Verify baked-in kernel HNAT / ETH patches in the compiled kernel source tree.
           ksrc="$(find build_dir/target-*/linux-mediatek_filogic_a73 -maxdepth 1 -type d -name 'linux-6.6*' | head -n1)"

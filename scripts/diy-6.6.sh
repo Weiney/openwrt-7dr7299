@@ -4,9 +4,12 @@ set -euo pipefail
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # OpenClash LuCI package (latest stable release from master).
-rm -rf package/luci-app-openclash /tmp/OpenClash
+# Remove the feed symlink so OpenWrt builds our package with the embedded core.
+rm -rf package/feeds/luci/luci-app-openclash package/luci-app-openclash /tmp/OpenClash
 git clone --depth=1 https://github.com/vernesong/OpenClash.git /tmp/OpenClash
 cp -a /tmp/OpenClash/luci-app-openclash package/luci-app-openclash
+grep -q '^PKG_BUILD_DEPENDS:=' package/luci-app-openclash/Makefile || \
+  sed -i '/^PKG_BUILD_DIR:=/a PKG_BUILD_DEPENDS:=luci-base/host' package/luci-app-openclash/Makefile
 
 # Embed the arm64 Mihomo/Meta core, so OpenClash works immediately after flashing.
 mkdir -p package/luci-app-openclash/root/etc/openclash/core
@@ -18,7 +21,7 @@ install -m 0755 /tmp/clash package/luci-app-openclash/root/etc/openclash/core/cl
 
 # LuCI lightweight file manager from openwrt-24.10 (compatible with 24.10 LuCI;
 # openwrt/luci master requires baseclass.js which is absent in 24.10).
-rm -rf package/luci-app-filemanager /tmp/luci-upstream
+rm -rf package/feeds/luci/luci-app-filemanager package/luci-app-filemanager /tmp/luci-upstream
 git clone --depth=1 --branch openwrt-24.10 https://github.com/openwrt/luci.git /tmp/luci-upstream
 cp -a /tmp/luci-upstream/applications/luci-app-filemanager package/luci-app-filemanager
 
