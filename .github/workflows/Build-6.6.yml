@@ -8,6 +8,11 @@ on:
         required: false
         default: false
         type: boolean
+      publish_release:
+        description: Publish firmware files as a GitHub Release
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -19,8 +24,13 @@ concurrency:
 env:
   REPO_URL: https://github.com/padavanonly/immortalwrt-mt798x-6.6.git
   REPO_BRANCH: mt798x-mt799x-6.6-mtwifi
-  # Exact source revision used by the known-good Enshan image (r1-6b7374feb).
-  SOURCE_COMMIT: 6b7374feb2c7e4b0a9486333578f2b8950008840
+  # Upgraded mt798x-mt799x-6.6-mtwifi revision (2026-07-23, Linux 6.6.94):
+  # includes MT7988 SFP/PCS fixes (999-2781..2785), netifd ifdown symlink fix,
+  # rpcd mtkwifi fix, and luci-app-turboacc-mtk UI/i18n/init fixes.
+  # (Skips 60d2c1ed whose 9996-ext-hnat.patch hunk had a malformed blank line;
+  # sent_ppd = 0 is cleanly applied via patches/6.6/kernel/999991 instead.)
+  SOURCE_COMMIT: 30fbc1d6deba23c0e850185021e9ee42214925eb
+  TAILSCALE_VERSION: 1.106.7
   TZ: Asia/Shanghai
 
 jobs:
@@ -69,10 +79,10 @@ jobs:
       - name: Set up Go for current Tailscale
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
           cache: false
 
-      - name: Build and test Tailscale 1.104.5
+      - name: Build and test Tailscale 1.106.7
         run: |
           cd "$OPENWRT_PATH"
           bash "$GITHUB_WORKSPACE/scripts/prepare-tailscale.sh"
@@ -91,6 +101,10 @@ jobs:
           grep -qx 'CONFIG_MTK_WIFI7_SECOND_IF_EPAELNA=y' .config
           grep -qx '# CONFIG_RUBY_ENABLE_YJIT is not set' .config
           grep -qx 'CONFIG_AUTOREMOVE=y' .config
+          grep -qx 'CONFIG_PACKAGE_luci-app-openclash=y' .config
+          grep -qx 'CONFIG_PACKAGE_luci-app-filemanager=y' .config
+          grep -qx 'CONFIG_PACKAGE_luci-app-store=y' .config
+          grep -qx 'CONFIG_PACKAGE_tailscale=y' .config
           grep -E 'CONFIG_TARGET_.*7dr7299|CONFIG_PACKAGE_(luci-app-store|luci-app-openclash|luci-app-turboacc-mtk|luci-app-ttyd|luci-app-samba4|luci-app-nlbwmon|luci-app-upnp|luci-app-filemanager|kmod-tun|tailscale)=' .config
 
       - name: Restore compiler cache
@@ -105,7 +119,7 @@ jobs:
       - name: Download sources
         run: |
           cd "$OPENWRT_PATH"
-          make download -j8
+          make download -j8 || make download -j1 V=s
           find dl -size -1024c -print -delete
 
       - name: Compile firmware
@@ -121,11 +135,106 @@ jobs:
 
       - name: Verify and collect output
         run: |
+          set -x
           cd "$OPENWRT_PATH"
           output_dir="$(find bin/targets -mindepth 2 -maxdepth 2 -type d | head -n1)"
           test -n "$output_dir"
           test -f "$output_dir"/*tplink_tl-7dr7299-v1-squashfs-sysupgrade.itb
-          grep -lx 'tailscale - 1.104.5-r1' "$output_dir"/*.manifest
+          grep -lx "tailscale - ${TAILSCALE_VERSION}-r1" "$output_dir"/*.manifest
+          grep -q '^luci-app-openclash - ' "$output_dir"/*.manifest
+          grep -q '^luci-app-filemanager - ' "$output_dir"/*.manifest
+          grep -E '^(tailscale|luci-app-openclash|luci-app-filemanager|luci-app-store|dropbear|kmod-mt_wifi7|kmod-mediatek_hnat) - ' "$output_dir"/*.manifest
+
+          # Verify baked-in kernel HNAT / ETH patches in the compiled kernel source tree.
+          ksrc="$(find build_dir/target-*/linux-mediatek_filogic_a73 -maxdepth 1 -type d -name 'linux-6.6*' | head -n1)"
+          test -n "$ksrc"
+          grep -Eq '^[[:space:]]+sent_ppd = 0;$' "$ksrc/drivers/net/ethernet/mediatek/mtk_eth_soc.c"
+          grep -q 'j \* MTK_FQ_DMA_LENGTH + i < cnt - 1' "$ksrc/drivers/net/ethernet/mediatek/mtk_eth_soc.c"
+          grep -q 'WRITE_ONCE(desc->txd3, txd3);' "$ksrc/drivers/net/ethernet/mediatek/mtk_eth_soc.c"
+          grep -q 'mtk_hnat_alloc_common_tables' "$ksrc/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c"
+          grep -q 'hnat_flow_entry_match' "$ksrc/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c"
+          grep -q 'hnat_entry_dmac_equal' "$ksrc/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c"
+          grep -q 'hnat_ipv4_hnapt_stage_ok' "$ksrc/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c"
+          grep -q 'skb_cow_head(skb, 0)' "$ksrc/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c"
+          grep -q 'hnat_flow_stats_fops' "$ksrc/drivers/net/ethernet/mediatek/mtk_hnat/hnat_debugfs.c"
+          grep -q '__hnat_cache_clr' "$ksrc/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c"
+          grep -q '__entry_delete' "$ksrc/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c"
+          grep -q 'del_timer_sync(&hnat_priv->hnat_sma_build_entry_timer);' "$ksrc/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c"
+          if grep -q 'mod_timer(&hnat_priv->hnat_sma_build_entry_timer' "$ksrc/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c"; then
+            echo "ERROR: hnat.c still re-arms hnat_sma_build_entry_timer on disable" >&2
+            exit 1
+          fi
+          if grep -q 'hnat_get_wdma_tx_port = NULL' "$ksrc/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c"; then
+            echo "ERROR: hnat_disable_hook still clears hnat_get_wdma callbacks" >&2
+            exit 1
+          fi
+          if grep -q 'strncmp(h_dest' "$ksrc/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c"; then
+            echo "ERROR: foe_clear_entry still uses strncmp on binary MAC" >&2
+            exit 1
+          fi
+          if grep -rnE --include='*.c' --include='*.h' 'UDF_HNAT_PRE_FILLED|is_hnat_pre_filled' "$ksrc/drivers/net/ethernet/mediatek/mtk_hnat/"; then
+            echo "ERROR: legacy UDF_HNAT_PRE_FILLED still present in mtk_hnat source" >&2
+            exit 1
+          fi
+
+          # Verify compiled kernel modules & rootfs defaults (compatible with CONFIG_AUTOREMOVE=y).
+          rootfs_dir="$(find build_dir/target-* -maxdepth 1 -type d -name 'root-mediatek' | head -n1)"
+          test -n "$rootfs_dir"
+          mtkhnat_ko="$(find "$rootfs_dir/lib/modules" -name 'mtkhnat.ko' | head -n1)"
+          mt_wifi_ko="$(find "$rootfs_dir/lib/modules" -name 'mt_wifi.ko' | head -n1)"
+          test -f "$mtkhnat_ko"
+          test -f "$mt_wifi_ko"
+          if strings "$mtkhnat_ko" | grep -q 'do_hnat_cpu_to_ge'; then
+            echo "ERROR: do_hnat_cpu_to_ge still present in mtkhnat.ko" >&2
+            exit 1
+          fi
+          strings "$mtkhnat_ko" | grep -q 'flow_stats'
+          nm "$mtkhnat_ko" | grep -q 'hnat_flow_entry_delete'
+          nm "$mtkhnat_ko" | grep -q 'hnat_flow_entry_delete_by_mac'
+          nm "$mtkhnat_ko" | grep -q 'hnat_cache_clr'
+          nm "$mtkhnat_ko" | grep -q '__entry_delete'
+          nm -u "$mtkhnat_ko" | grep -q 'synchronize_net'
+          test -L "$rootfs_dir/sbin/ifdown"
+          mtwifi_defs_file="$(find "$rootfs_dir" -name 'mtwifi_defs.lua' | head -n1)"
+          test -f "$mtwifi_defs_file"
+          grep -q '\["APSDCapable"\] = "0"' "$mtwifi_defs_file"
+          grep -q '\["HT_BAWinSize"\] = "256"' "$mtwifi_defs_file"
+          test -x "$rootfs_dir/etc/openclash/core/clash_meta"
+
+          # Verify USB-Extroot-safe sysupgrade fixes in the built rootfs and syntax-check scripts.
+          test -f "$rootfs_dir/sbin/sysupgrade"
+          test -f "$rootfs_dir/lib/upgrade/stage2"
+          test -f "$rootfs_dir/lib/upgrade/nand.sh"
+          sh -n "$rootfs_dir/sbin/sysupgrade"
+          sh -n "$rootfs_dir/lib/upgrade/stage2"
+          sh -n "$rootfs_dir/lib/upgrade/nand.sh"
+          if grep -q 'rmmod xhci-mtk-hcd' "$rootfs_dir/sbin/sysupgrade"; then
+            echo "ERROR: sbin/sysupgrade still contains rmmod xhci-mtk-hcd in Stage 1" >&2
+            exit 1
+          fi
+          python3 - "$rootfs_dir/lib/upgrade/stage2" "$rootfs_dir/lib/upgrade/nand.sh" <<'PY'
+          import sys
+
+          stage2 = open(sys.argv[1], "r", encoding="utf-8").read()
+          nand = open(sys.argv[2], "r", encoding="utf-8").read()
+
+          fn_start = stage2.index("switch_to_ramfs() {")
+          fn_end = stage2.index("\n}\n", fn_start)
+          fn_body = stage2[fn_start:fn_end]
+          assert "/sbin/rmmod" in fn_body, "stage2 switch_to_ramfs missing /sbin/rmmod"
+          umount_pos = fn_body.index("/bin/umount -l /overlay")
+          rmmod_pos = fn_body.index("/sbin/rmmod xhci-mtk-hcd 2>/dev/null || :")
+          assert rmmod_pos > umount_pos, "stage2 rmmod xhci-mtk-hcd must run after umount -l /overlay"
+
+          prep_start = nand.index("nand_upgrade_prepare_ubi() {")
+          prep_end = nand.index("\n}\n", prep_start)
+          prep_body = nand[prep_start:prep_end]
+          umount_data_pos = prep_body.index('umount "/dev/$data_ubivol" 2>/dev/null || :')
+          ubirmvol_pos = prep_body.index("ubirmvol /dev/$root_ubidev -N rootfs_data")
+          assert umount_data_pos < ubirmvol_pos, "nand.sh must unmount $data_ubivol before ubirmvol"
+          print("Verified rootfs sysupgrade, stage2, and nand.sh USB-Extroot fixes OK")
+          PY
+
           cp files/etc/tailscale-build-info "$output_dir/tailscale-build-info.txt"
           cp .config "$output_dir/build.config"
           find "$output_dir" -maxdepth 1 -type f ! -name 'sha256sums-custom' -print0 \
@@ -142,6 +251,7 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub release
+        if: ${{ inputs.publish_release }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: tl-7dr7299-${{ env.BUILD_DATE }}
@@ -152,13 +262,18 @@ jobs:
 
             - Source: padavanonly/immortalwrt-mt798x-6.6
             - Branch: mt798x-mt799x-6.6-mtwifi
-            - Source revision: 6b7374feb (matched to the known-good Enshan image)
+            - Source revision: 30fbc1d6de (Linux 6.6.94; MT7988 SFP/PCS fixes, netifd ifdown symlink fix, rpcd mtkwifi fix, turboacc fixes)
             - RF front end: first radio iPA/iLNA, second radio ePA/eLNA
-            - Wi-Fi: MediaTek proprietary MT7992 driver
+            - Wi-Fi: MediaTek proprietary MT7992 driver (`APSDCapable=0`, `HT_BAWinSize=256` defaults)
+            - Sysupgrade: USB-Extroot-safe (`rmmod xhci-mtk-hcd` moved from Stage 1 to Stage 2 after `/overlay` unmount; `nand_upgrade_prepare_ubi()` unmounts UBI root/data volumes before `ubirmvol`)
+            - Baked-in patches (32 total):
+              - 11 HNAT / WED / ETH / Wi-Fi 7 stability patches (`980`, `980-110`, `070`, `010`, `999991`–`999997`)
+              - 18 `mt_wifi7` security patches ported from upstream `711843c` (`990-025`–`990-042`)
+              - 3 Dropbear CVE-2026-146431 ECDSA timing patches (`920`–`922`)
             - LAN address: 192.168.6.1
             - Initial root password: empty; set it immediately after first login
-            - Included: iStore, OpenClash, TurboACC, ttyd, Samba4/USB storage,
-              nlbwmon, UPnP, file manager, Tailscale 1.104.5 and matching kmod-tun
-            - Tailscale is built from upstream source as one static ARM64 CLI/daemon
+            - Included: iStore, OpenClash (embedded arm64 Mihomo/Meta core), TurboACC, ttyd,
+              Samba4/USB storage, nlbwmon, UPnP, LuCI file manager (24.10), Tailscale 1.106.7 and matching kmod-tun
+            - Tailscale is built from upstream source with Go 1.27.5 as one static ARM64 CLI/daemon
               and embedded in SquashFS to avoid using writable overlay space
           files: ${{ env.OUTPUT_DIR }}/*

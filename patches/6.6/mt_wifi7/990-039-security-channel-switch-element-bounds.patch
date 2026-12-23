@@ -1,0 +1,33 @@
+diff --git a/mt_wifi/common/cmm_sanity.c b/mt_wifi/common/cmm_sanity.c
+index 02046c3..6aaa3f5 100644
+--- a/mt_wifi/common/cmm_sanity.c
++++ b/mt_wifi/common/cmm_sanity.c
+@@ -1480,12 +1480,14 @@ BOOLEAN PeerBeaconAndProbeRspSanity(
+ 			break;
+ 
+ 		case IE_CH_SWITCH_WRAPPER: {
+-			INT8 ch_sw_wrp_len = pEid->Len;
++			UINT8 ch_sw_wrp_len = pEid->Len;
+ 			UCHAR *subelement = &pEid->Octet[0];
+-			INT8		len_subelement = 0;
++			UINT8		len_subelement = 0;
+ 
+-			while (ch_sw_wrp_len > 0) {
++			while (ch_sw_wrp_len >= 2) {
+ 				len_subelement = *(subelement + 1);
++				if (len_subelement > ch_sw_wrp_len - 2)
++					break;
+ 
+ 				if (*subelement == IE_WIDE_BW_CH_SWITCH) {
+ 					if (len_subelement != sizeof(ie_list->cmm_ies.wb_info)) {
+@@ -1502,8 +1504,8 @@ BOOLEAN PeerBeaconAndProbeRspSanity(
+ 						ie_list->cmm_ies.wb_info.center_freq_2);
+ 					break;
+ 				} else {
+-					subelement  += ch_sw_wrp_len;
+-					ch_sw_wrp_len -= ch_sw_wrp_len;
++					subelement += 2 + len_subelement;
++					ch_sw_wrp_len -= 2 + len_subelement;
+ 				}
+ 			}
+ 		}

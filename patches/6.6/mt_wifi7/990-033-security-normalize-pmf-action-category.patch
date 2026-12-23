@@ -1,0 +1,99 @@
+diff --git a/mt_wifi/ap/ap_mlme.c b/mt_wifi/ap/ap_mlme.c
+index e330850..eca7831 100644
+--- a/mt_wifi/ap/ap_mlme.c
++++ b/mt_wifi/ap/ap_mlme.c
+@@ -498,6 +498,7 @@ VOID APMlmePeriodicExec(
+ BOOLEAN APMsgTypeSubst(
+ 	IN PRTMP_ADAPTER pAd,
+ 	IN PFRAME_802_11 pFrame,
++	IN ULONG frame_len,
+ 	OUT INT *Machine,
+ 	OUT INT *MsgType)
+ {
+@@ -662,27 +663,22 @@ BOOLEAN APMsgTypeSubst(
+ 		break;
+ 
+ 	case SUBTYPE_ACTION:
+-	case SUBTYPE_ACTION_NO_ACK:
+-		*Machine = ACTION_STATE_MACHINE;
+-		/*  Sometimes Sta will return with category bytes with MSB = 1, if they receive catogory out of their support */
+-			if ((pFrame->Octet[0]&0x7F) == CATEGORY_VSP ||
+-				(pFrame->Octet[0]&0x7F) == CATEGORY_VENDOR_SPECIFIC_WFD)
+-				*MsgType = MT2_CATEGORY_VSP; /* subtype.*/
+-			else if ((pFrame->Octet[0]&0x7F) > MAX_PEER_CATE_MSG)
+-				*MsgType = MT2_ACT_INVALID;
+-			else {
+-				if (pFrame->Hdr.FC.Order) {
+-					/* Bypass HTC 4 bytes to get correct CategoryCode */
+-					if ((pFrame->Octet[4]&0x7F) > MAX_PEER_CATE_MSG)
+-						*MsgType = MT2_ACT_INVALID;
+-					else
+-						*MsgType = (pFrame->Octet[4]&0x7F);
+-				} else {
+-					*MsgType = (pFrame->Octet[0]&0x7F);
+-				}
+-			}
++	case SUBTYPE_ACTION_NO_ACK: {
++		UINT offset = pFrame->Hdr.FC.Order ? 4 : 0;
++		UCHAR category;
+ 
++		if (frame_len < LENGTH_802_11 + offset + 2)
++			return FALSE;
++		category = pFrame->Octet[offset] & 0x7f;
++		*Machine = ACTION_STATE_MACHINE;
++		if (category == CATEGORY_VSP || category == CATEGORY_VENDOR_SPECIFIC_WFD)
++			*MsgType = MT2_CATEGORY_VSP;
++		else if (category > MAX_PEER_CATE_MSG)
++			*MsgType = MT2_ACT_INVALID;
++		else
++			*MsgType = category;
+ 		break;
++	}
+ 
+ 	default:
+ 		return FALSE;
+diff --git a/mt_wifi/common/mlme.c b/mt_wifi/common/mlme.c
+index 8197015..5c9163d 100644
+--- a/mt_wifi/common/mlme.c
++++ b/mt_wifi/common/mlme.c
+@@ -5515,7 +5515,7 @@ BOOLEAN MlmeEnqueueForRecv(
+ 			}
+ #endif
+ 
+-			if (APMsgTypeSubst(pAd, pFrame, &Machine, &MsgType)) {
++			if (APMsgTypeSubst(pAd, pFrame, MsgLen, &Machine, &MsgType)) {
+ 				/* ap case */
+ 				if (ap_rx_mgmt_drop(pAd, &pFrame->Hdr.FC))
+ 					return FALSE;
+diff --git a/mt_wifi/common/security/pmf/pmf.c b/mt_wifi/common/security/pmf/pmf.c
+index 31c4cea..a367a21 100644
+--- a/mt_wifi/common/security/pmf/pmf.c
++++ b/mt_wifi/common/security/pmf/pmf.c
+@@ -1029,12 +1029,14 @@ INT PMF_RobustFrameClassify(
+ 	case SUBTYPE_DEAUTH:
+ 		break;
+ 
++	case SUBTYPE_ACTION_NO_ACK:
+ 	case SUBTYPE_ACTION: {
+ 		if  ((IsRx == FALSE)
+ 			 || (IsRx && (pHdr->FC.Wep == 0))) {
+ 			if (frame_len < (octet_idx + 1))
+ 				return NORMAL_FRAME;
+-			Category = (UCHAR) (pHdr->Octet[octet_idx]);
++			/* Match the category used by the action state machine. */
++			Category = (UCHAR) (pHdr->Octet[octet_idx] & 0x7f);
+ 
+ 			switch (Category) {
+ 			/* Refer to IEEE 802.11w Table7-24 */
+diff --git a/mt_wifi/include/ap/ap.h b/mt_wifi/include/ap/ap.h
+index 592dd3f..49ee38e 100644
+--- a/mt_wifi/include/ap/ap.h
++++ b/mt_wifi/include/ap/ap.h
+@@ -374,6 +374,7 @@ VOID APMlmePeriodicExec(RTMP_ADAPTER *pAd);
+ BOOLEAN APMsgTypeSubst(
+ 	IN PRTMP_ADAPTER pAd,
+ 	IN PFRAME_802_11 pFrame,
++	IN ULONG frame_len,
+ 	OUT INT *Machine,
+ 	OUT INT *MsgType);
+ 

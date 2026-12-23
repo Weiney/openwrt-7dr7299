@@ -3,8 +3,8 @@ set -euo pipefail
 
 # Run from the OpenWrt source root after feeds install. Use a separate Go
 # toolchain so this package does not upgrade the pinned firmware's Go feed.
-version=1.104.5
-source_sha256=0704fa4ce8624463ce421f45f0d20ae8d710b9ee7354eaa1f4a772e9a3cd4ded
+version=1.106.7
+source_sha256=2d94275c1370e6cf1e759fb292ba2b9907cf96de53094b9af19b12ae52abc38e
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT

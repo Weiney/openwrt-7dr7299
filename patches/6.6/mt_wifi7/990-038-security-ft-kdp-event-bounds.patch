@@ -1,0 +1,19 @@
+diff --git a/mt_wifi/feature/ft/ap_ftkd.c b/mt_wifi/feature/ft/ap_ftkd.c
+index d508fa5..8775cf5 100644
+--- a/mt_wifi/feature/ft/ap_ftkd.c
++++ b/mt_wifi/feature/ft/ap_ftkd.c
+@@ -301,6 +301,14 @@ VOID TYPE_FUNC FT_KDP_EventInform(
+ 		return;
+ 	}
+ 
++	if (ApIdx >= MAX_MBSSID_NUM(pAd) || (EventLen && !pEvent) ||
++	    sizeof(EvtHdr) + EventLen > sizeof(pFtKdp->Content))
++		return;
++#ifdef FT_KDP_FUNC_SOCK_COMM
++	if (RT_SIGNAL_STRUC_HDR_SIZE + sizeof(EvtHdr) + EventLen + 2 > sizeof(RT_SIGNAL_STRUC))
++		return;
++#endif
++
+ #ifndef FT_KDP_FUNC_SOCK_COMM
+ 	if (CHECK_PID_LEGALITY(pObj->IappPid)) {
+ 		/* valid, can do next step */

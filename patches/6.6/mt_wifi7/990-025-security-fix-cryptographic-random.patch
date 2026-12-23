@@ -1,0 +1,128 @@
+diff --git a/mt_wifi/common/mlme.c b/mt_wifi/common/mlme.c
+index ffedbfb..8197015 100644
+--- a/mt_wifi/common/mlme.c
++++ b/mt_wifi/common/mlme.c
+@@ -24,6 +24,7 @@
+ 	--------	----------		----------------------------------------------
+ */
+ 
++#include <linux/random.h>
+ #include "rt_config.h"
+ #include <stdarg.h>
+ #ifdef DOT11R_FT_SUPPORT
+@@ -6321,27 +6322,10 @@ VOID Drop(RTMP_ADAPTER *pAd, MLME_QUEUE_ELEM *Elem)
+  */
+ UCHAR RandomByte(RTMP_ADAPTER *pAd)
+ {
+-	ULONG i;
+-	UCHAR R, Result;
+-
+-	R = 0;
+-
+-	if (pAd->Mlme.ShiftReg == 0)
+-		NdisGetSystemUpTime((ULONG *)&pAd->Mlme.ShiftReg);
+-
+-	for (i = 0; i < 8; i++) {
+-		if (pAd->Mlme.ShiftReg & 0x00000001) {
+-			pAd->Mlme.ShiftReg = ((pAd->Mlme.ShiftReg ^ LFSR_MASK) >> 1) | 0x80000000;
+-			Result = 1;
+-		} else {
+-			pAd->Mlme.ShiftReg = pAd->Mlme.ShiftReg >> 1;
+-			Result = 0;
+-		}
+-
+-		R = (R << 1) | Result;
+-	}
++	UCHAR value;
+ 
+-	return R;
++	get_random_bytes(&value, sizeof(value));
++	return value;
+ }
+ 
+ void check_legacy_rates(
+diff --git a/mt_wifi/common/security/crypt_biginteger.c b/mt_wifi/common/security/crypt_biginteger.c
+index ed994d0..bf33594 100644
+--- a/mt_wifi/common/security/crypt_biginteger.c
++++ b/mt_wifi/common/security/crypt_biginteger.c
+@@ -13,6 +13,7 @@
+ /****************************************************************************
+  ***************************************************************************/
+ #ifndef RT_CFG80211_SUPPORT
++#include <linux/random.h>
+ #include "security/crypt_biginteger.h"
+ #include "rt_config.h"
+ #ifdef LINUX
+@@ -321,26 +322,10 @@ VOID BigInteger_Print (
+ 
+ static UCHAR randombyte(void)
+ {
+-	ULONG i;
+-	UCHAR R = 0, Result;
+-	static ULONG ShiftReg;
++	UCHAR value;
+ 
+-	if (ShiftReg == 0)
+-		NdisGetSystemUpTime((ULONG *)&ShiftReg);
+-
+-	for (i = 0; i < 8; i++) {
+-		if (ShiftReg & 0x00000001) {
+-			ShiftReg = ((ShiftReg ^ LFSR_MASK) >> 1) | 0x80000000;
+-			Result = 1;
+-		} else {
+-			ShiftReg = ShiftReg >> 1;
+-			Result = 0;
+-		}
+-
+-		R = (R << 1) | Result;
+-	}
+-
+-	return R;
++	get_random_bytes(&value, sizeof(value));
++	return value;
+ }
+ 
+ INT BigInteger_rand_range(IN BIG_INTEGER * range, INOUT BIG_INTEGER * r)
+diff --git a/mt_wifi/common/security/wpa3/bn_lib.c b/mt_wifi/common/security/wpa3/bn_lib.c
+index fd2934c..e03f53d 100644
+--- a/mt_wifi/common/security/wpa3/bn_lib.c
++++ b/mt_wifi/common/security/wpa3/bn_lib.c
+@@ -111,6 +111,7 @@
+ #ifndef RT_CFG80211_SUPPORT
+ #ifdef DOT11_SAE_OPENSSL_BN
+ 
++#include <linux/random.h>
+ #include "security/bn.h"
+ 
+ static BIGNUM *BN_mod_inverse_no_branch(BIGNUM *in,
+@@ -6378,27 +6379,10 @@ end:
+ 
+ static UCHAR randombyte(void)
+ {
+-	ULONG i;
+-	UCHAR R, Result;
+-	static ULONG ShiftReg;
+-	R = 0;
++	UCHAR value;
+ 
+-	if (ShiftReg == 0)
+-		NdisGetSystemUpTime((ULONG *)&ShiftReg);
+-
+-	for (i = 0; i < 8; i++) {
+-		if (ShiftReg & 0x00000001) {
+-			ShiftReg = ((ShiftReg ^ LFSR_MASK) >> 1) | 0x80000000;
+-			Result = 1;
+-		} else {
+-			ShiftReg = ShiftReg >> 1;
+-			Result = 0;
+-		}
+-
+-		R = (R << 1) | Result;
+-	}
+-
+-	return R;
++	get_random_bytes(&value, sizeof(value));
++	return value;
+ }
+ 
+ static int bnrand(int pseudorand, BIGNUM *rnd, int bits, int top, int bottom)

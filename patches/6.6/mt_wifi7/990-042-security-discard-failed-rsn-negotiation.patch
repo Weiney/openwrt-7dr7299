@@ -1,0 +1,20 @@
+diff --git a/mt_wifi/common/fsm/ap_mgmt_assoc.c b/mt_wifi/common/fsm/ap_mgmt_assoc.c
+index 280bd15..0a915cd 100644
+--- a/mt_wifi/common/fsm/ap_mgmt_assoc.c
++++ b/mt_wifi/common/fsm/ap_mgmt_assoc.c
+@@ -834,6 +834,15 @@ static USHORT APBuildAssociation
+ 					&(ie_list->cmm_ies.vendor_ie), &(pEntry->MlrCurState));
+ #endif
+ 				if (StatusCode != MLME_SUCCESS) {
++					/* Discard incomplete negotiation for a new association only. */
++					if (pEntry->Sst != SST_ASSOC) {
++						CLEAR_SEC_AKM(pEntry->SecConfig.AKMMap);
++						CLEAR_PAIRWISE_CIPHER(&pEntry->SecConfig);
++						CLEAR_GROUP_CIPHER(&pEntry->SecConfig);
++#ifdef DOT11W_PMF_SUPPORT
++						pEntry->SecConfig.PmfCfg.UsePMFConnect = FALSE;
++#endif
++					}
+ 					/* send wireless event - for RSN IE sanity check fail */
+ 					RTMPSendWirelessEvent(pAd, IW_RSNIE_SANITY_FAIL_EVENT_FLAG, pEntry->Addr, 0, 0);
+ 					MTWF_DBG(pAd, DBG_CAT_MLME, CATMLME_ASSOC, DBG_LVL_ERROR,

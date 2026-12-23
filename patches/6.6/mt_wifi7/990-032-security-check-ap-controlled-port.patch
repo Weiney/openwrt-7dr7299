@@ -1,0 +1,18 @@
+diff --git a/mt_wifi/common/cmm_data.c b/mt_wifi/common/cmm_data.c
+index e8ff700..eac4f14 100644
+--- a/mt_wifi/common/cmm_data.c
++++ b/mt_wifi/common/cmm_data.c
+@@ -5419,7 +5419,12 @@ VOID rx_data_frm_announce(
+ 
+ 			/* drop all non-EAP DATA frame before peer's Port-Access-Control is secured */
+ 			if ((pEntry->wdev->wdev_type == WDEV_TYPE_AP || pEntry->wdev->wdev_type == WDEV_TYPE_GO) &&
+-					IS_ENTRY_CLIENT(pEntry) && (pEntry->PrivacyFilter == Ndis802_11PrivFilter8021xWEP)) {
++					IS_ENTRY_CLIENT(pEntry) &&
++					(pEntry->PrivacyFilter == Ndis802_11PrivFilter8021xWEP ||
++					 (IS_AKM_WPA_CAPABILITY_Entry(pEntry->wdev) &&
++					  (!VALID_UCAST_ENTRY_WCID(pAd, pEntry->wcid) ||
++					   tr_entry_get(pAd, pEntry->wcid)->PortSecured !=
++						   WPA_802_1X_PORT_SECURED)))) {
+ 				/*
+ 				   If	1) no any EAP frame is received within 5 sec and
+ 				   2) an encrypted non-EAP frame from peer associated STA is received,

@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=tailscale
-PKG_VERSION:=1.104.5
+PKG_VERSION:=1.106.7
 PKG_RELEASE:=1
 PKG_LICENSE:=BSD-3-Clause
 PKG_CPE_ID:=cpe:/a:tailscale:tailscale
@@ -23,7 +23,7 @@ define Package/tailscale
 endef
 
 define Package/tailscale/description
-  Tailscale 1.104.5 built from upstream source with a combined CLI and daemon.
+  Tailscale 1.106.7 built from upstream source with a combined CLI and daemon.
 endef
 
 define Package/tailscale/conffiles
